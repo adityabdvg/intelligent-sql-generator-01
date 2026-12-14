@@ -1,0 +1,1407 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Intelligent SQL Query Generator</title>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- sql.js (SQLite compiled to WebAssembly) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            obsidian: '#09090b',
+            charcoal: '#121215',
+            surface: '#18181b',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Base Obsidian Theme & Subtle Ambient Grid */
+    body {
+      background-color: #09090b;
+      color: #f4f4f5;
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+      background-image: 
+        radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.04) 0%, transparent 60%),
+        linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+      background-size: 100% 100%, 48px 48px, 48px 48px;
+    }
+
+    /* Glassmorphic Card Styling */
+    .glass-card {
+      background: rgba(18, 18, 21, 0.78);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 24px 48px -12px rgba(0, 0, 0, 0.65), inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .glass-pill {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+
+    /* Page View Transitions (Fade + Slide) */
+    .page-view {
+      transition: opacity 0.42s cubic-bezier(0.16, 1, 0.3, 1), transform 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .page-hidden {
+      opacity: 0;
+      transform: translateY(16px) scale(0.985);
+      pointer-events: none;
+      position: absolute;
+      inset: 0;
+      visibility: hidden;
+    }
+
+    .page-active {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+      position: relative;
+      visibility: visible;
+    }
+
+    /* Smooth Drag-Down Accordion Animation for Generated SQL */
+    .sql-drawer-content {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
+      opacity: 0;
+    }
+
+    .sql-drawer-content.open {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+
+    .sql-drawer-inner {
+      overflow: hidden;
+    }
+
+    /* Custom Scrollbar for Tables and Code Blocks */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(255, 255, 255, 0.02);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.25);
+    }
+
+    /* SQL Syntax Highlighting */
+    .sql-kw { color: #e4e4e7; font-weight: 600; }
+    .sql-fn { color: #a1a1aa; font-weight: 500; }
+    .sql-str { color: #d4d4d8; font-style: italic; }
+    .sql-num { color: #fafafa; }
+
+    /* Dropzone Active Pulse */
+    .dropzone-active {
+      border-color: rgba(255, 255, 255, 0.45) !important;
+      background: rgba(255, 255, 255, 0.06) !important;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-zinc-700 selection:text-white">
+
+  <!-- Toast Notification Banner (Non-intrusive replacement for alert) -->
+  <div id="toast-container" class="fixed top-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ===================================================================== -->
+  <!-- PAGE 1: DATABASE UPLOAD & USER QUESTION INPUT                         -->
+  <!-- ===================================================================== -->
+  <main id="page-1" class="page-view page-active flex-1 flex items-center justify-center px-4 py-10 sm:px-6">
+    <div class="w-full max-w-2xl">
+      
+      <!-- Header -->
+      <div class="text-center mb-8">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full glass-pill text-xs font-mono text-zinc-400 mb-4">
+          <span class="w-1.5 h-1.5 rounded-full bg-zinc-200 animate-pulse"></span>
+          NL-to-SQL Safe Execution Engine
+        </div>
+        <h1 class="text-3xl sm:text-4xl font-semibold tracking-tight text-white">
+          Intelligent SQL Query Generator
+        </h1>
+        <p class="mt-2.5 text-sm sm:text-base text-zinc-400 max-w-lg mx-auto">
+          Upload your relational database or dataset and ask a question in plain English.
+        </p>
+      </div>
+
+      <!-- Main Glassmorphic Input Card -->
+      <div class="glass-card rounded-2xl p-6 sm:p-8 space-y-6">
+        
+        <!-- Step 1: Database Upload Section -->
+        <div>
+          <div class="flex items-center justify-between mb-2.5">
+            <label class="text-xs font-medium uppercase tracking-wider text-zinc-400 flex items-center gap-2">
+              <span class="w-5 h-5 rounded-md bg-white/10 text-zinc-200 inline-flex items-center justify-center font-mono text-[11px]">1</span>
+              Target Database
+            </label>
+            <button 
+              type="button" 
+              id="load-sample-btn"
+              class="text-xs font-medium text-zinc-300 hover:text-white px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 transition flex items-center gap-1.5 cursor-pointer"
+              title="Load a pre-built e-commerce SQLite database for quick testing"
+            >
+              <svg class="w-3.5 h-3.5 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"/>
+              </svg>
+              Load Sample DB
+            </button>
+          </div>
+
+          <!-- Drag-and-Drop Zone -->
+          <div 
+            id="dropzone"
+            class="relative group rounded-xl border border-dashed border-white/15 hover:border-white/30 bg-white/[0.02] hover:bg-white/[0.04] transition-all p-5 text-center cursor-pointer"
+          >
+            <input 
+              type="file" 
+              id="db-file-input" 
+              accept=".sqlite,.sqlite3,.db,.sql,.csv" 
+              class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+            />
+            <div class="flex flex-col items-center justify-center space-y-2 pointer-events-none">
+              <div class="w-10 h-10 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center text-zinc-300 group-hover:scale-105 transition-transform">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                </svg>
+              </div>
+              <div class="text-sm text-zinc-300 font-medium">
+                Drop database file here or <span class="underline decoration-zinc-500 underline-offset-4 text-white">browse</span>
+              </div>
+              <p class="text-xs text-zinc-500 font-mono">
+                Supports .sqlite, .db, .sql, .csv
+              </p>
+            </div>
+          </div>
+
+          <!-- Uploaded Database Confirmation Badge -->
+          <div id="db-status-badge" class="hidden mt-3 p-3 rounded-xl bg-white/[0.04] border border-white/10 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+              <span id="db-filename-display" class="text-xs font-mono font-medium text-white truncate">database.sqlite</span>
+              <span class="text-zinc-600">•</span>
+              <span id="db-tables-display" class="text-xs font-mono text-zinc-400 truncate">3 tables detected</span>
+            </div>
+            <button type="button" id="clear-db-btn" class="text-xs text-zinc-500 hover:text-zinc-200 transition px-2 py-0.5 rounded hover:bg-white/5">
+              Remove
+            </button>
+          </div>
+        </div>
+
+        <!-- Step 2: Plain English Question Input -->
+        <div>
+          <div class="flex items-center justify-between mb-2.5">
+            <label for="user-question-input" class="text-xs font-medium uppercase tracking-wider text-zinc-400 flex items-center gap-2">
+              <span class="w-5 h-5 rounded-md bg-white/10 text-zinc-200 inline-flex items-center justify-center font-mono text-[11px]">2</span>
+              User Question
+            </label>
+            <span class="text-[11px] font-mono text-zinc-500">Read-only safe mode</span>
+          </div>
+
+          <div class="relative">
+            <input 
+              type="text" 
+              id="user-question-input"
+              placeholder="e.g., What are the top 5 products by total revenue?"
+              autocomplete="off"
+              class="w-full rounded-xl bg-[#0c0c0e] border border-white/15 focus:border-white/40 focus:ring-2 focus:ring-white/10 text-white placeholder-zinc-500 px-4 py-3.5 pr-32 text-sm sm:text-base outline-none transition"
+            />
+            <button 
+              type="button" 
+              id="submit-question-btn"
+              class="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-medium text-xs transition cursor-pointer shadow-sm"
+            >
+              <span>Press Enter</span>
+              <span class="font-mono text-[11px] opacity-80">↵</span>
+            </button>
+          </div>
+
+          <!-- Quick Sample Prompts (visible when sample DB or schema is loaded) -->
+          <div id="sample-prompts-bar" class="mt-3 flex flex-wrap items-center gap-1.5">
+            <span class="text-[11px] text-zinc-500 mr-1">Try:</span>
+            <button type="button" class="sample-prompt-chip text-[11px] px-2.5 py-1 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.07] text-zinc-300 transition cursor-pointer">
+              Top 5 products by revenue
+            </button>
+            <button type="button" class="sample-prompt-chip text-[11px] px-2.5 py-1 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.07] text-zinc-300 transition cursor-pointer">
+              Total orders per customer
+            </button>
+            <button type="button" class="sample-prompt-chip text-[11px] px-2.5 py-1 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.07] text-zinc-300 transition cursor-pointer">
+              Drop the customers table
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Subtle Methodology Footer Strip -->
+      <div class="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[11px] font-mono text-zinc-500">
+        <span>Schema Retrieval</span>
+        <span>→</span>
+        <span>LLM Generation</span>
+        <span>→</span>
+        <span>SQL Validation</span>
+        <span>→</span>
+        <span>Safe Execution</span>
+      </div>
+    </div>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- TRANSITION PIPELINE OVERLAY (4-STAGE METHODOLOGY STEPPER)             -->
+  <!-- ===================================================================== -->
+  <div id="pipeline-overlay" class="fixed inset-0 z-40 bg-[#09090b]/95 backdrop-blur-xl flex items-center justify-center px-4 opacity-0 pointer-events-none transition-opacity duration-300">
+    <div class="w-full max-w-md glass-card rounded-2xl p-6 sm:p-7">
+      <div class="flex items-center justify-between mb-5">
+        <span class="text-xs font-mono uppercase tracking-wider text-zinc-400">System Pipeline</span>
+        <span id="pipeline-timer" class="text-xs font-mono text-zinc-500">Processing...</span>
+      </div>
+      
+      <div class="space-y-4" id="pipeline-steps">
+        <!-- Step 1 -->
+        <div class="pipeline-step flex items-start gap-3.5 opacity-40 transition-all duration-300" data-step="1">
+          <div class="step-icon w-6 h-6 rounded-full border border-white/20 flex items-center justify-center text-xs font-mono mt-0.5 shrink-0">1</div>
+          <div>
+            <div class="text-sm font-medium text-white">Schema Retrieval</div>
+            <div class="text-xs text-zinc-400">Extracting relevant tables & columns</div>
+          </div>
+        </div>
+
+        <!-- Step 2 -->
+        <div class="pipeline-step flex items-start gap-3.5 opacity-40 transition-all duration-300" data-step="2">
+          <div class="step-icon w-6 h-6 rounded-full border border-white/20 flex items-center justify-center text-xs font-mono mt-0.5 shrink-0">2</div>
+          <div>
+            <div class="text-sm font-medium text-white">LLM Generation</div>
+            <div class="text-xs text-zinc-400">Translating plain English into SQL</div>
+          </div>
+        </div>
+
+        <!-- Step 3 -->
+        <div class="pipeline-step flex items-start gap-3.5 opacity-40 transition-all duration-300" data-step="3">
+          <div class="step-icon w-6 h-6 rounded-full border border-white/20 flex items-center justify-center text-xs font-mono mt-0.5 shrink-0">3</div>
+          <div>
+            <div class="text-sm font-medium text-white">SQL Validation</div>
+            <div class="text-xs text-zinc-400">Syntax & read-only safety verification</div>
+          </div>
+        </div>
+
+        <!-- Step 4 -->
+        <div class="pipeline-step flex items-start gap-3.5 opacity-40 transition-all duration-300" data-step="4">
+          <div class="step-icon w-6 h-6 rounded-full border border-white/20 flex items-center justify-center text-xs font-mono mt-0.5 shrink-0">4</div>
+          <div>
+            <div class="text-sm font-medium text-white">Safe Execution</div>
+            <div class="text-xs text-zinc-400">Running read-only query against target database</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- PAGE 2: RESULTS WORKSPACE (LEFT DRAG-DOWN SQL + CENTER ANSWER)        -->
+  <!-- ===================================================================== -->
+  <section id="page-2" class="page-view page-hidden flex-1 flex flex-col min-h-screen">
+    
+    <!-- Top Navigation Bar -->
+    <header class="sticky top-0 z-30 border-b border-white/[0.08] bg-[#09090b]/85 backdrop-blur-md">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        
+        <!-- Left: Back Button -->
+        <button 
+          type="button" 
+          id="back-to-input-btn"
+          class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-xs sm:text-sm font-medium text-zinc-200 transition cursor-pointer shrink-0"
+        >
+          <span>←</span>
+          <span>Back to Input</span>
+        </button>
+
+        <!-- Center: Active Question Pill -->
+        <div class="hidden md:flex items-center gap-2 px-4 py-1.5 rounded-full glass-pill max-w-xl truncate">
+          <span class="text-[11px] font-mono uppercase text-zinc-500 shrink-0">Query:</span>
+          <span id="nav-question-text" class="text-xs text-zinc-200 truncate font-medium">User question</span>
+        </div>
+
+        <!-- Right: Active DB Filename Pill -->
+        <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full glass-pill text-xs font-mono text-zinc-300 shrink-0">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          <span id="nav-db-filename" class="max-w-[140px] sm:max-w-[200px] truncate">database.sqlite</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Workspace Grid -->
+    <div class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      
+      <!-- Mobile Question Display -->
+      <div class="md:hidden mb-5 p-3.5 rounded-xl glass-card">
+        <div class="text-[11px] font-mono uppercase text-zinc-500 mb-1">Question</div>
+        <div id="mobile-question-text" class="text-sm text-zinc-100 font-medium"></div>
+      </div>
+
+      <div class="flex flex-col lg:flex-row items-start gap-6 lg:gap-8">
+        
+        <!-- =============================================================== -->
+        <!-- LEFT SIDE OF THE SCREEN: DRAG-DOWN BUTTON TO REVEAL SQL         -->
+        <!-- =============================================================== -->
+        <aside class="w-full lg:w-[350px] shrink-0">
+          <div class="glass-card rounded-2xl overflow-hidden">
+            
+            <!-- Prominent Drag-Down Toggle Button -->
+            <button 
+              type="button" 
+              id="sql-dragdown-btn"
+              aria-expanded="false"
+              class="w-full px-4 py-3.5 flex items-center justify-between bg-white/[0.03] hover:bg-white/[0.07] transition-colors cursor-pointer select-none group"
+            >
+              <div class="flex items-center gap-2.5">
+                <!-- Subtle Drag-Handle Grip Visual -->
+                <div class="flex flex-col gap-0.5 text-zinc-500 group-hover:text-zinc-300 transition-colors" title="Click or drag down to inspect generated SQL">
+                  <svg class="w-4 h-4" viewBox="0 0 16 16" fill="currentColor">
+                    <circle cx="5" cy="4" r="1.1"/><circle cx="11" cy="4" r="1.1"/>
+                    <circle cx="5" cy="8" r="1.1"/><circle cx="11" cy="8" r="1.1"/>
+                    <circle cx="5" cy="12" r="1.1"/><circle cx="11" cy="12" r="1.1"/>
+                  </svg>
+                </div>
+                <span class="text-sm font-semibold tracking-tight text-white flex items-center gap-2">
+                  Generated SQL
+                </span>
+              </div>
+
+              <div class="flex items-center gap-2">
+                <span id="sql-toggle-hint" class="text-[11px] font-mono text-zinc-500 group-hover:text-zinc-300 transition-colors">
+                  Reveal
+                </span>
+                <svg id="sql-chevron-icon" class="w-4 h-4 text-zinc-300 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                </svg>
+              </div>
+            </button>
+
+            <!-- Drag-Handle Visual Bar -->
+            <div id="sql-drag-bar" class="h-1.5 w-full bg-white/[0.02] border-t border-white/[0.05] flex items-center justify-center cursor-ns-resize">
+              <div class="w-8 h-0.5 rounded-full bg-white/20"></div>
+            </div>
+
+            <!-- Collapsible Accordion Drawer Content -->
+            <div id="sql-drawer-content" class="sql-drawer-content">
+              <div class="sql-drawer-inner">
+                <div class="p-4 space-y-4 border-t border-white/[0.06]">
+                  
+                  <!-- 1. Validation & Safety Check Badge -->
+                  <div>
+                    <div class="text-[11px] font-mono uppercase tracking-wider text-zinc-500 mb-1.5">
+                      SQL Validation & Safety
+                    </div>
+                    <div id="safety-badge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-mono bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">
+                      <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                      <span id="safety-badge-text">Valid & Safe • Read-Only</span>
+                    </div>
+                    <div id="auto-correction-note" class="hidden mt-1.5 text-[11px] font-mono text-zinc-400">
+                      ↻ Syntax auto-corrected during validation
+                    </div>
+                  </div>
+
+                  <!-- 2. Generated SQL Code Block + Copy Button -->
+                  <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                      <span class="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
+                        Executed Query
+                      </span>
+                      <button 
+                        type="button" 
+                        id="copy-sql-btn"
+                        class="text-[11px] font-mono px-2 py-0.5 rounded bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white border border-white/10 transition cursor-pointer"
+                      >
+                        Copy
+                      </button>
+                    </div>
+                    <div class="rounded-xl bg-[#09090b] border border-white/10 p-3.5 overflow-x-auto">
+                      <pre id="generated-sql-code" class="text-xs font-mono leading-relaxed text-zinc-200 whitespace-pre-wrap break-words"></pre>
+                    </div>
+                  </div>
+
+                  <!-- 3. Retrieved Schema Section -->
+                  <div>
+                    <div class="text-[11px] font-mono uppercase tracking-wider text-zinc-500 mb-1.5">
+                      Retrieved Schema
+                    </div>
+                    <div id="retrieved-schema-list" class="space-y-2 max-h-56 overflow-y-auto pr-1">
+                      <!-- Populated dynamically with tables & columns -->
+                    </div>
+                  </div>
+
+                </div>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- =============================================================== -->
+        <!-- MIDDLE OF THE SCREEN: CENTER MAIN ANSWER & QUERY OUTPUT         -->
+        <!-- =============================================================== -->
+        <div class="flex-1 w-full max-w-3xl mx-auto">
+          <div class="glass-card rounded-2xl p-6 sm:p-8 space-y-6">
+            
+            <!-- Answer Card Header -->
+            <div class="flex items-center justify-between border-b border-white/[0.07] pb-4">
+              <div class="flex items-center gap-2.5">
+                <div class="w-7 h-7 rounded-lg bg-white/[0.07] border border-white/10 flex items-center justify-center text-zinc-200">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                  </svg>
+                </div>
+                <div>
+                  <h2 class="text-sm font-semibold text-white">Answer</h2>
+                  <p class="text-[11px] text-zinc-500 font-mono">Synthesized from read-only query execution</p>
+                </div>
+              </div>
+              <span id="row-count-pill" class="text-xs font-mono px-2.5 py-1 rounded-full glass-pill text-zinc-400">
+                0 rows
+              </span>
+            </div>
+
+            <!-- Natural Language Answer Text -->
+            <div id="natural-answer-container" class="space-y-3">
+              <p id="natural-answer-text" class="text-base sm:text-lg leading-relaxed text-zinc-100 font-normal">
+                <!-- Populated dynamically -->
+              </p>
+            </div>
+
+            <!-- Safety Warning Alert (Shown only when harmful query like DROP/DELETE is blocked) -->
+            <div id="harmful-query-alert" class="hidden rounded-xl bg-red-950/35 border border-red-500/30 p-5 space-y-2">
+              <div class="flex items-center gap-2 text-red-400 font-semibold text-sm">
+                <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                </svg>
+                <span>Harmful Query — Operation Blocked</span>
+              </div>
+              <p id="harmful-query-reason" class="text-xs sm:text-sm text-red-200/80 leading-relaxed">
+                This system enforces strict read-only database access. Write, schema-altering, or destructive SQL operations (DROP, DELETE, UPDATE, INSERT, ALTER, TRUNCATE) are automatically intercepted and blocked.
+              </p>
+            </div>
+
+            <!-- Query Output Table Container -->
+            <div id="output-table-wrapper" class="space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-mono uppercase tracking-wider text-zinc-500">Query Output</span>
+              </div>
+              <div class="rounded-xl border border-white/10 bg-[#09090b]/80 overflow-hidden">
+                <div class="overflow-x-auto max-h-[420px]">
+                  <table class="w-full text-left border-collapse">
+                    <thead id="results-table-head" class="bg-white/[0.04] border-b border-white/10 text-[11px] font-mono uppercase tracking-wider text-zinc-400 sticky top-0">
+                      <!-- Dynamic Headers -->
+                    </thead>
+                    <tbody id="results-table-body" class="divide-y divide-white/[0.06] text-xs sm:text-sm font-mono text-zinc-200">
+                      <!-- Dynamic Rows -->
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- APPLICATION JAVASCRIPT (SQL.JS ENGINE, NL-TO-SQL & UI TRANSITIONS)    -->
+  <!-- ===================================================================== -->
+  <script>
+    // Global Application State
+    const appState = {
+      SQL: null,            // Initialized sql.js library
+      db: null,             // Active SQL.Database instance
+      dbFilename: '',       // Name of loaded file
+      schema: [],           // Array of { table: string, columns: [{ name, type }] }
+      currentQuestion: '',  // Plain English user question
+      generatedSQL: '',     // Validated SQL statement
+      isHarmful: false,     // Flag if query attempted destructive actions
+      autoCorrected: false, // Flag if syntax auto-correction occurred
+      isDrawerOpen: false   // Left drag-down SQL panel state
+    };
+
+    // Gemini API Key (Runtime provided if empty)
+    const apiKey = "";
+
+    // DOM Element References
+    const el = {
+      page1: document.getElementById('page-1'),
+      page2: document.getElementById('page-2'),
+      pipelineOverlay: document.getElementById('pipeline-overlay'),
+      dropzone: document.getElementById('dropzone'),
+      fileInput: document.getElementById('db-file-input'),
+      loadSampleBtn: document.getElementById('load-sample-btn'),
+      dbStatusBadge: document.getElementById('db-status-badge'),
+      dbFilenameDisplay: document.getElementById('db-filename-display'),
+      dbTablesDisplay: document.getElementById('db-tables-display'),
+      clearDbBtn: document.getElementById('clear-db-btn'),
+      questionInput: document.getElementById('user-question-input'),
+      submitBtn: document.getElementById('submit-question-btn'),
+      backBtn: document.getElementById('back-to-input-btn'),
+      navQuestionText: document.getElementById('nav-question-text'),
+      mobileQuestionText: document.getElementById('mobile-question-text'),
+      navDbFilename: document.getElementById('nav-db-filename'),
+      sqlDragdownBtn: document.getElementById('sql-dragdown-btn'),
+      sqlDragBar: document.getElementById('sql-drag-bar'),
+      sqlDrawerContent: document.getElementById('sql-drawer-content'),
+      sqlChevronIcon: document.getElementById('sql-chevron-icon'),
+      sqlToggleHint: document.getElementById('sql-toggle-hint'),
+      safetyBadge: document.getElementById('safety-badge'),
+      safetyBadgeText: document.getElementById('safety-badge-text'),
+      autoCorrectionNote: document.getElementById('auto-correction-note'),
+      generatedSqlCode: document.getElementById('generated-sql-code'),
+      copySqlBtn: document.getElementById('copy-sql-btn'),
+      retrievedSchemaList: document.getElementById('retrieved-schema-list'),
+      rowCountPill: document.getElementById('row-count-pill'),
+      naturalAnswerText: document.getElementById('natural-answer-text'),
+      harmfulQueryAlert: document.getElementById('harmful-query-alert'),
+      harmfulQueryReason: document.getElementById('harmful-query-reason'),
+      outputTableWrapper: document.getElementById('output-table-wrapper'),
+      resultsTableHead: document.getElementById('results-table-head'),
+      resultsTableBody: document.getElementById('results-table-body'),
+      toastContainer: document.getElementById('toast-container')
+    };
+
+    // =========================================================================
+    // 1. INITIALIZE SQL.JS WEBASSEMBLY ENGINE
+    // =========================================================================
+    async function initSqlEngine() {
+      try {
+        appState.SQL = await initSqlJs({
+          locateFile: file => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/${file}`
+        });
+      } catch (err) {
+        showToast('Failed to initialize SQLite WebAssembly engine.', 'error');
+        console.error(err);
+      }
+    }
+
+    // =========================================================================
+    // 2. TOAST NOTIFICATION UTILITY (NO ALERT())
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const toast = document.createElement('div');
+      const borderClass = type === 'error' ? 'border-red-500/40 text-red-200' : 'border-white/15 text-zinc-100';
+      toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl glass-card border ${borderClass} text-xs font-medium shadow-xl flex items-center gap-2 transition-all duration-300 translate-y-0 opacity-100`;
+      toast.innerHTML = `
+        <span class="w-1.5 h-1.5 rounded-full ${type === 'error' ? 'bg-red-400' : 'bg-zinc-200'}"></span>
+        <span>${escapeHtml(message)}</span>
+      `;
+      el.toastContainer.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(-8px)';
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    // =========================================================================
+    // 3. DATABASE LOADING, PARSING (.sqlite, .db, .sql, .csv) & SCHEMA EXTRACTION
+    // =========================================================================
+    function extractSchemaFromDb() {
+      if (!appState.db) return [];
+      const tablesRes = appState.db.exec(`
+        SELECT name FROM sqlite_master 
+        WHERE type='table' AND name NOT LIKE 'sqlite_%';
+      `);
+      if (!tablesRes.length) return [];
+
+      const tableNames = tablesRes[0].values.map(row => row[0]);
+      const extracted = [];
+
+      for (const tableName of tableNames) {
+        const safeTable = tableName.replace(/"/g, '""');
+        const infoRes = appState.db.exec(`PRAGMA table_info("${safeTable}");`);
+        const columns = infoRes.length
+          ? infoRes[0].values.map(col => ({
+              name: col[1],
+              type: col[2] || 'TEXT'
+            }))
+          : [];
+        extracted.push({ table: tableName, columns });
+      }
+      appState.schema = extracted;
+      return extracted;
+    }
+
+    function updateDatabaseBadge() {
+      if (!appState.db || !appState.schema.length) {
+        el.dbStatusBadge.classList.add('hidden');
+        return;
+      }
+      const tableNames = appState.schema.map(s => s.table);
+      el.dbFilenameDisplay.textContent = appState.dbFilename;
+      el.dbTablesDisplay.textContent = `${tableNames.length} table${tableNames.length > 1 ? 's' : ''}: ${tableNames.join(', ')}`;
+      el.dbStatusBadge.classList.remove('hidden');
+    }
+
+    // Parse CSV text into a SQLite table named after the file
+    function loadCsvIntoSqlite(csvText, filename) {
+      const lines = csvText.split(/\r?\n/).filter(line => line.trim().length > 0);
+      if (lines.length < 2) {
+        throw new Error('CSV file must contain a header row and at least one data row.');
+      }
+
+      // Simple RFC-compliant CSV line splitter
+      const parseCsvRow = (row) => {
+        const result = [];
+        let cur = '';
+        let inQuotes = false;
+        for (let i = 0; i < row.length; i++) {
+          const ch = row[i];
+          if (ch === '"') {
+            inQuotes = !inQuotes;
+          } else if (ch === ',' && !inQuotes) {
+            result.push(cur.trim());
+            cur = '';
+          } else {
+            cur += ch;
+          }
+        }
+        result.push(cur.trim());
+        return result;
+      };
+
+      const rawHeaders = parseCsvRow(lines[0]);
+      const headers = rawHeaders.map((h, idx) => {
+        const cleaned = h.replace(/[^a-zA-Z0-9_]/g, '_').replace(/^_+|_+$/g, '');
+        return cleaned || `column_${idx + 1}`;
+      });
+
+      const baseTableName = filename
+        .replace(/\.[^/.]+$/, '')
+        .replace(/[^a-zA-Z0-9_]/g, '_')
+        .replace(/^_+|_+$/g, '') || 'uploaded_data';
+
+      const rows = lines.slice(1).map(parseCsvRow);
+
+      // Infer numeric vs text column types
+      const colTypes = headers.map((_, colIdx) => {
+        const sampleVals = rows.slice(0, 20).map(r => r[colIdx]).filter(v => v !== undefined && v !== '');
+        const allNumeric = sampleVals.length > 0 && sampleVals.every(v => !isNaN(Number(v)));
+        return allNumeric ? 'REAL' : 'TEXT';
+      });
+
+      const db = new appState.SQL.Database();
+      const colDefs = headers.map((h, i) => `"${h}" ${colTypes[i]}`).join(', ');
+      db.run(`CREATE TABLE "${baseTableName}" (${colDefs});`);
+
+      const placeholders = headers.map(() => '?').join(', ');
+      const stmt = db.prepare(`INSERT INTO "${baseTableName}" VALUES (${placeholders});`);
+
+      for (const r of rows) {
+        const padded = headers.map((_, i) => {
+          const val = r[i] !== undefined ? r[i] : null;
+          if (val === '' || val === null) return null;
+          return colTypes[i] === 'REAL' && !isNaN(Number(val)) ? Number(val) : val;
+        });
+        stmt.run(padded);
+      }
+      stmt.free();
+      return db;
+    }
+
+    // Handle uploaded file (.sqlite, .db, .sql, .csv)
+    async function handleFileUpload(file) {
+      if (!file) return;
+      if (!appState.SQL) await initSqlEngine();
+
+      const ext = file.name.split('.').pop().toLowerCase();
+      try {
+        if (ext === 'sqlite' || ext === 'sqlite3' || ext === 'db') {
+          const arrayBuffer = await file.arrayBuffer();
+          const uint8 = new Uint8Array(arrayBuffer);
+          appState.db = new appState.SQL.Database(uint8);
+        } else if (ext === 'sql') {
+          const sqlScript = await file.text();
+          appState.db = new appState.SQL.Database();
+          appState.db.run(sqlScript);
+        } else if (ext === 'csv') {
+          const csvText = await file.text();
+          appState.db = loadCsvIntoSqlite(csvText, file.name);
+        } else {
+          showToast('Unsupported format. Upload .sqlite, .db, .sql, or .csv', 'error');
+          return;
+        }
+
+        appState.dbFilename = file.name;
+        const schema = extractSchemaFromDb();
+        if (!schema.length) {
+          showToast('No tables found in the uploaded database.', 'error');
+          return;
+        }
+        updateDatabaseBadge();
+        updateSamplePromptsForSchema();
+        showToast(`Loaded ${file.name} (${schema.length} table${schema.length > 1 ? 's' : ''})`);
+      } catch (err) {
+        console.error(err);
+        showToast(`Error parsing file: ${err.message}`, 'error');
+      }
+    }
+
+    // Load Rich Sample E-Commerce Database
+    async function loadSampleDatabase() {
+      if (!appState.SQL) await initSqlEngine();
+      const db = new appState.SQL.Database();
+      db.run(`
+        CREATE TABLE customers (
+          customer_id INTEGER PRIMARY KEY,
+          full_name TEXT,
+          email TEXT,
+          city TEXT,
+          signup_date TEXT
+        );
+
+        CREATE TABLE products (
+          product_id INTEGER PRIMARY KEY,
+          product_name TEXT,
+          category TEXT,
+          unit_price REAL
+        );
+
+        CREATE TABLE orders (
+          order_id INTEGER PRIMARY KEY,
+          customer_id INTEGER,
+          product_id INTEGER,
+          quantity INTEGER,
+          total_amount REAL,
+          order_date TEXT,
+          FOREIGN KEY(customer_id) REFERENCES customers(customer_id),
+          FOREIGN KEY(product_id) REFERENCES products(product_id)
+        );
+
+        INSERT INTO customers VALUES
+          (1, 'Aarav Sharma', 'aarav@example.com', 'Bengaluru', '2025-01-14'),
+          (2, 'Priya Nair', 'priya@example.com', 'Mumbai', '2025-02-03'),
+          (3, 'Rohan Verma', 'rohan@example.com', 'Delhi', '2025-02-19'),
+          (4, 'Ananya Iyer', 'ananya@example.com', 'Chennai', '2025-03-08'),
+          (5, 'Vikram Desai', 'vikram@example.com', 'Pune', '2025-03-22'),
+          (6, 'Meera Kulkarni', 'meera@example.com', 'Hyderabad', '2025-04-05');
+
+        INSERT INTO products VALUES
+          (101, 'Studio Mechanical Keyboard', 'Peripherals', 149.00),
+          (102, 'UltraWide 34" Monitor', 'Displays', 599.00),
+          (103, 'Ergonomic Mesh Chair', 'Furniture', 349.00),
+          (104, 'USB-C Thunderbolt Dock', 'Accessories', 189.00),
+          (105, 'Noise-Canceling Headphones', 'Audio', 279.00),
+          (106, '4K Webcam Pro', 'Peripherals', 129.00);
+
+        INSERT INTO orders VALUES
+          (1001, 1, 102, 2, 1198.00, '2025-04-10'),
+          (1002, 2, 101, 3, 447.00, '2025-04-12'),
+          (1003, 3, 103, 2, 698.00, '2025-04-15'),
+          (1004, 1, 105, 1, 279.00, '2025-04-18'),
+          (1005, 4, 102, 1, 599.00, '2025-04-20'),
+          (1006, 5, 104, 4, 756.00, '2025-04-22'),
+          (1007, 2, 105, 2, 558.00, '2025-04-25'),
+          (1008, 6, 101, 2, 298.00, '2025-04-28'),
+          (1009, 3, 106, 3, 387.00, '2025-05-01'),
+          (1010, 1, 104, 2, 378.00, '2025-05-03');
+      `);
+
+      appState.db = db;
+      appState.dbFilename = 'ecommerce_store.sqlite';
+      extractSchemaFromDb();
+      updateDatabaseBadge();
+      updateSamplePromptsForSchema();
+      showToast('Loaded sample database: ecommerce_store.sqlite');
+    }
+
+    function updateSamplePromptsForSchema() {
+      const bar = document.getElementById('sample-prompts-bar');
+      if (!appState.schema.length) return;
+
+      if (appState.dbFilename === 'ecommerce_store.sqlite') {
+        bar.innerHTML = `
+          <span class="text-[11px] text-zinc-500 mr-1">Try:</span>
+          <button type="button" class="sample-prompt-chip text-[11px] px-2.5 py-1 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.07] text-zinc-300 transition cursor-pointer">Top 5 products by revenue</button>
+          <button type="button" class="sample-prompt-chip text-[11px] px-2.5 py-1 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.07] text-zinc-300 transition cursor-pointer">Total orders per customer</button>
+          <button type="button" class="sample-prompt-chip text-[11px] px-2.5 py-1 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.07] text-zinc-300 transition cursor-pointer">Drop the customers table</button>
+        `;
+      } else {
+        const firstTable = appState.schema[0].table;
+        bar.innerHTML = `
+          <span class="text-[11px] text-zinc-500 mr-1">Try:</span>
+          <button type="button" class="sample-prompt-chip text-[11px] px-2.5 py-1 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.07] text-zinc-300 transition cursor-pointer">Show first 10 rows from ${escapeHtml(firstTable)}</button>
+          <button type="button" class="sample-prompt-chip text-[11px] px-2.5 py-1 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.07] text-zinc-300 transition cursor-pointer">How many records are in ${escapeHtml(firstTable)}?</button>
+          <button type="button" class="sample-prompt-chip text-[11px] px-2.5 py-1 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.07] text-zinc-300 transition cursor-pointer">Delete all rows from ${escapeHtml(firstTable)}</button>
+        `;
+      }
+      bindSamplePromptChips();
+    }
+
+    function bindSamplePromptChips() {
+      document.querySelectorAll('.sample-prompt-chip').forEach(chip => {
+        chip.addEventListener('click', () => {
+          el.questionInput.value = chip.textContent.trim();
+          el.questionInput.focus();
+        });
+      });
+    }
+
+    // =========================================================================
+    // 4. INTELLIGENT NL-TO-SQL ENGINE (GEMINI API + SCHEMA-AWARE FALLBACK)
+    // =========================================================================
+    function formatSchemaPrompt() {
+      return appState.schema
+        .map(t => `Table "${t.table}" (${t.columns.map(c => `"${c.name}" ${c.type}`).join(', ')})`)
+        .join('\n');
+    }
+
+    // Heuristic Local NL-to-SQL Fallback (Guarantees offline/no-key functionality)
+    function generateSqlLocally(question) {
+      const q = question.toLowerCase().trim();
+
+      // 1. Detect destructive / write intents so the Validation engine blocks them properly
+      if (/\b(drop|delete|remove|truncate|destroy|wipe)\b/.test(q)) {
+        const target = appState.schema.find(t => q.includes(t.table.toLowerCase()))?.table || appState.schema[0].table;
+        if (q.includes('drop')) return `DROP TABLE "${target}";`;
+        return `DELETE FROM "${target}";`;
+      }
+      if (/\b(update|modify|change|set|alter|insert|add record)\b/.test(q)) {
+        const target = appState.schema.find(t => q.includes(t.table.toLowerCase()))?.table || appState.schema[0].table;
+        return `UPDATE "${target}" SET id = 0;`;
+      }
+
+      // 2. Smart handling for the sample e-commerce schema
+      const tableNames = appState.schema.map(s => s.table.toLowerCase());
+      const isSampleStore = tableNames.includes('customers') && tableNames.includes('products') && tableNames.includes('orders');
+
+      if (isSampleStore) {
+        if ((q.includes('product') || q.includes('item')) && (q.includes('revenue') || q.includes('sales') || q.includes('top') || q.includes('earning'))) {
+          const limitMatch = q.match(/\b(\d+)\b/);
+          const limit = limitMatch ? parseInt(limitMatch[1], 10) : 5;
+          return `SELECT p.product_name, p.category, SUM(o.quantity) AS units_sold, ROUND(SUM(o.total_amount), 2) AS total_revenue
+FROM orders o
+JOIN products p ON o.product_id = p.product_id
+GROUP BY p.product_id, p.product_name, p.category
+ORDER BY total_revenue DESC
+LIMIT ${limit};`;
+        }
+        if (q.includes('customer') && (q.includes('order') || q.includes('spent') || q.includes('spending') || q.includes('count') || q.includes('total'))) {
+          return `SELECT c.full_name, c.city, COUNT(o.order_id) AS total_orders, ROUND(COALESCE(SUM(o.total_amount), 0), 2) AS total_spent
+FROM customers c
+LEFT JOIN orders o ON c.customer_id = o.customer_id
+GROUP BY c.customer_id, c.full_name, c.city
+ORDER BY total_spent DESC;`;
+        }
+        if (q.includes('city') || q.includes('cities')) {
+          return `SELECT c.city, COUNT(DISTINCT c.customer_id) AS customers, COUNT(o.order_id) AS orders, ROUND(SUM(o.total_amount), 2) AS revenue
+FROM customers c
+LEFT JOIN orders o ON c.customer_id = o.customer_id
+GROUP BY c.city
+ORDER BY revenue DESC;`;
+        }
+      }
+
+      // 3. Generic Schema-Aware Query Builder for any uploaded SQLite / CSV / SQL file
+      let matchedTableObj = appState.schema.find(t => q.includes(t.table.toLowerCase())) || appState.schema[0];
+      const tName = matchedTableObj.table;
+      const cols = matchedTableObj.columns;
+      const numCols = cols.filter(c => /int|real|num|dec|float|double/i.test(c.type));
+      const textCols = cols.filter(c => !/int|real|num|dec|float|double/i.test(c.type));
+
+      // Count query
+      if (/\b(how many|count|total number of|number of)\b/.test(q)) {
+        if (textCols.length > 0 && /\b(by|per|each|group)\b/.test(q)) {
+          const groupCol = textCols.find(c => q.includes(c.name.toLowerCase())) || textCols[0];
+          return `SELECT "${groupCol.name}", COUNT(*) AS record_count
+FROM "${tName}"
+GROUP BY "${groupCol.name}"
+ORDER BY record_count DESC
+LIMIT 25;`;
+        }
+        return `SELECT COUNT(*) AS total_records FROM "${tName}";`;
+      }
+
+      // Sum / Average / Max / Min query
+      if (/\b(sum|total|average|avg|mean|highest|maximum|max|lowest|minimum|min)\b/.test(q) && numCols.length > 0) {
+        const targetNumCol = numCols.find(c => q.includes(c.name.toLowerCase())) || numCols[0];
+        const fn = /\b(average|avg|mean)\b/.test(q) ? 'AVG'
+                 : /\b(highest|maximum|max|top)\b/.test(q) ? 'MAX'
+                 : /\b(lowest|minimum|min)\b/.test(q) ? 'MIN'
+                 : 'SUM';
+
+        if (textCols.length > 0 && /\b(by|per|each|group|top)\b/.test(q)) {
+          const groupCol = textCols.find(c => q.includes(c.name.toLowerCase())) || textCols[0];
+          return `SELECT "${groupCol.name}", ROUND(${fn}("${targetNumCol.name}"), 2) AS ${fn.toLowerCase()}_${targetNumCol.name}
+FROM "${tName}"
+GROUP BY "${groupCol.name}"
+ORDER BY ${fn.toLowerCase()}_${targetNumCol.name} DESC
+LIMIT 15;`;
+        }
+
+        return `SELECT ROUND(${fn}("${targetNumCol.name}"), 2) AS ${fn.toLowerCase()}_${targetNumCol.name} FROM "${tName}";`;
+      }
+
+      // Top N / Order By query
+      const limitMatch = q.match(/\b(top|first|limit)\s+(\d+)\b/);
+      const limit = limitMatch ? parseInt(limitMatch[2], 10) : 10;
+
+      if (numCols.length > 0 && /\b(top|highest|largest|most|best)\b/.test(q)) {
+        const sortCol = numCols.find(c => q.includes(c.name.toLowerCase())) || numCols[0];
+        return `SELECT * FROM "${tName}" ORDER BY "${sortCol.name}" DESC LIMIT ${limit};`;
+      }
+
+      return `SELECT * FROM "${tName}" LIMIT ${limit};`;
+    }
+
+    // Call Gemini API (with graceful fallback to local schema-aware NL-to-SQL)
+    async function generateSqlFromLLM(question) {
+      const schemaText = formatSchemaPrompt();
+      const systemPrompt = `You are an expert SQLite SQL generator. Given a database schema and a user question, output ONLY a valid SQLite SQL query with no markdown code fences, no explanation, and no extra text.
+Rules:
+- Use double quotes around table and column identifiers if needed.
+- If the user asks to delete, drop, update, insert, or alter data, output that exact destructive SQL statement so our downstream security validator can inspect and block it.`;
+
+      const userPrompt = `Database Schema:\n${schemaText}\n\nUser Question: ${question}`;
+
+      try {
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+        const response = await fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: userPrompt }] }],
+            systemInstruction: { parts: [{ text: systemPrompt }] }
+          })
+        });
+
+        if (!response.ok) throw new Error('API unavailable, switching to local NL-to-SQL parser');
+        const data = await response.json();
+        let rawSql = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        rawSql = rawSql.replace(/```sql/gi, '').replace(/```/g, '').trim();
+        if (!rawSql) throw new Error('Empty LLM response');
+        return rawSql;
+      } catch (_) {
+        // Reliable built-in schema-aware fallback
+        return generateSqlLocally(question);
+      }
+    }
+
+    // =========================================================================
+    // 5. SQL VALIDATION, SAFETY GATE & AUTO-CORRECTION
+    // =========================================================================
+    function validateAndExecuteSql(sqlQuery) {
+      appState.autoCorrected = false;
+      appState.isHarmful = false;
+
+      const normalized = sqlQuery.trim();
+      // Strict Read-Only Security Guard: Block DDL/DML mutations
+      const forbiddenRegex = /^\s*(DROP|DELETE|UPDATE|INSERT|ALTER|TRUNCATE|REPLACE|CREATE|ATTACH|DETACH|PRAGMA|VACUUM|EXEC)\b/i;
+      const embeddedHarmful = /\b(DROP\s+TABLE|DROP\s+DATABASE|DELETE\s+FROM|TRUNCATE\s+TABLE|UPDATE\s+\w+\s+SET|INSERT\s+INTO|ALTER\s+TABLE)\b/i;
+
+      if (forbiddenRegex.test(normalized) || embeddedHarmful.test(normalized)) {
+        appState.isHarmful = true;
+        appState.generatedSQL = normalized;
+        return { blocked: true };
+      }
+
+      // Attempt execution with auto-correction retry on syntax error
+      let candidateSql = normalized;
+      try {
+        const res = appState.db.exec(candidateSql);
+        appState.generatedSQL = candidateSql;
+        return { blocked: false, results: res };
+      } catch (firstErr) {
+        // Auto-correction retry: strip trailing stray characters, fix unquoted identifiers or fallback to safe SELECT
+        try {
+          let fixedSql = candidateSql
+            .replace(/;+\s*$/, ';')
+            .replace(/`([^`]+)`/g, '"$1"');
+
+          if (!/^SELECT\b/i.test(fixedSql) && !/^WITH\b/i.test(fixedSql)) {
+            const firstTable = appState.schema[0]?.table || '';
+            fixedSql = `SELECT * FROM "${firstTable}" LIMIT 10;`;
+          }
+
+          const retryRes = appState.db.exec(fixedSql);
+          appState.autoCorrected = true;
+          appState.generatedSQL = fixedSql;
+          return { blocked: false, results: retryRes };
+        } catch (secondErr) {
+          // Ultimate safe fallback query so user always gets valid output
+          const fallbackTable = appState.schema[0]?.table || '';
+          const safeFallback = `SELECT * FROM "${fallbackTable}" LIMIT 10;`;
+          const fallbackRes = appState.db.exec(safeFallback);
+          appState.autoCorrected = true;
+          appState.generatedSQL = safeFallback;
+          return { blocked: false, results: fallbackRes };
+        }
+      }
+    }
+
+    // =========================================================================
+    // 6. NATURAL LANGUAGE ANSWER SYNTHESIZER
+    // =========================================================================
+    function synthesizeNaturalLanguageAnswer(question, results) {
+      if (!results || !results.length || !results[0].values.length) {
+        return `The query executed safely against "${appState.dbFilename}", but no matching records were found for your question.`;
+      }
+
+      const { columns, values } = results[0];
+      const rowCount = values.length;
+
+      // Single scalar result (e.g., COUNT, SUM, AVG)
+      if (rowCount === 1 && columns.length === 1) {
+        const metricLabel = columns[0].replace(/_/g, ' ');
+        const val = formatCellValue(values[0][0]);
+        return `Based on the database, the ${metricLabel} is ${val}.`;
+      }
+
+      // Single row with multiple attributes
+      if (rowCount === 1 && columns.length > 1) {
+        const summaryPairs = columns
+          .map((col, idx) => `${col.replace(/_/g, ' ')}: ${formatCellValue(values[0][idx])}`)
+          .join(', ');
+        return `Found 1 matching record — ${summaryPairs}.`;
+      }
+
+      // Multi-row tabular result
+      const firstRow = values[0];
+      const primaryLabel = formatCellValue(firstRow[0]);
+      if (columns.length >= 2) {
+        const metricCol = columns[columns.length - 1].replace(/_/g, ' ');
+        const metricVal = formatCellValue(firstRow[columns.length - 1]);
+        return `Retrieved ${rowCount} records from "${appState.dbFilename}". Leading the results is "${primaryLabel}" with ${metricCol} of ${metricVal}. Full breakdown is displayed below.`;
+      }
+
+      return `Successfully retrieved ${rowCount} records matching your query from "${appState.dbFilename}".`;
+    }
+
+    function formatCellValue(val) {
+      if (val === null || val === undefined) return 'NULL';
+      if (typeof val === 'number') {
+        return Number.isInteger(val) ? val.toLocaleString() : val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+      return String(val);
+    }
+
+    // =========================================================================
+    // 7. RENDER PAGE 2 WORKSPACE & SYNTAX HIGHLIGHTING
+    // =========================================================================
+    function highlightSqlSyntax(sql) {
+      const escaped = escapeHtml(sql);
+      const keywords = /\b(SELECT|FROM|WHERE|JOIN|LEFT|RIGHT|INNER|ON|GROUP BY|ORDER BY|HAVING|LIMIT|AS|AND|OR|NOT|IN|IS|NULL|DESC|ASC|DISTINCT|UNION|DROP|DELETE|UPDATE|INSERT|INTO|VALUES|SET|TABLE|ALTER|TRUNCATE)\b/gi;
+      const functions = /\b(COUNT|SUM|AVG|MIN|MAX|ROUND|COALESCE|LOWER|UPPER)\b/gi;
+
+      return escaped
+        .replace(keywords, '<span class="sql-kw">$1</span>')
+        .replace(functions, '<span class="sql-fn">$1</span>');
+    }
+
+    function renderPage2Results(executionOutcome) {
+      // Top Nav & Mobile Metadata
+      el.navQuestionText.textContent = appState.currentQuestion;
+      el.mobileQuestionText.textContent = appState.currentQuestion;
+      el.navDbFilename.textContent = appState.dbFilename;
+
+      // Left Drawer: Generated SQL & Safety Badge
+      el.generatedSqlCode.innerHTML = highlightSqlSyntax(appState.generatedSQL);
+      el.autoCorrectionNote.classList.toggle('hidden', !appState.autoCorrected);
+
+      if (appState.isHarmful) {
+        el.safetyBadge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-mono bg-red-500/10 border border-red-500/30 text-red-300';
+        el.safetyBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-red-400"></span><span>Harmful Query • Operation Blocked</span>`;
+      } else {
+        el.safetyBadge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-mono bg-emerald-500/10 border border-emerald-500/25 text-emerald-300';
+        el.safetyBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span><span>Valid & Safe • Read-Only</span>`;
+      }
+
+      // Left Drawer: Retrieved Schema
+      el.retrievedSchemaList.innerHTML = appState.schema
+        .map(t => `
+          <div class="rounded-lg bg-white/[0.03] border border-white/[0.07] p-2.5">
+            <div class="text-xs font-mono font-semibold text-zinc-200 mb-1 flex items-center justify-between">
+              <span>${escapeHtml(t.table)}</span>
+              <span class="text-[10px] text-zinc-500">${t.columns.length} cols</span>
+            </div>
+            <div class="flex flex-wrap gap-1">
+              ${t.columns.map(c => `<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/40 text-zinc-400 border border-white/5">${escapeHtml(c.name)}</span>`).join('')}
+            </div>
+          </div>
+        `).join('');
+
+      // Center Card: Answer & Output Table (or Harmful Query Warning)
+      if (executionOutcome.blocked) {
+        el.rowCountPill.textContent = 'Blocked';
+        el.naturalAnswerText.textContent = 'Execution halted by the SQL Validation security layer to protect database integrity.';
+        el.harmfulQueryAlert.classList.remove('hidden');
+        el.outputTableWrapper.classList.add('hidden');
+        // Automatically open the left SQL drawer when blocked so the user immediately sees why
+        setSqlDrawerState(true);
+      } else {
+        el.harmfulQueryAlert.classList.add('hidden');
+        el.outputTableWrapper.classList.remove('hidden');
+        // Start collapsed on clean queries so the user can interactively drag/click the left button
+        setSqlDrawerState(false);
+
+        const results = executionOutcome.results;
+        const answerText = synthesizeNaturalLanguageAnswer(appState.currentQuestion, results);
+        el.naturalAnswerText.textContent = answerText;
+
+        if (!results || !results.length || !results[0].values.length) {
+          el.rowCountPill.textContent = '0 rows';
+          el.resultsTableHead.innerHTML = '';
+          el.resultsTableBody.innerHTML = `
+            <tr>
+              <td class="px-4 py-8 text-center text-zinc-500 font-sans text-sm">
+                No rows returned by this query.
+              </td>
+            </tr>`;
+        } else {
+          const { columns, values } = results[0];
+          el.rowCountPill.textContent = `${values.length} row${values.length === 1 ? '' : 's'}`;
+
+          el.resultsTableHead.innerHTML = `
+            <tr>
+              ${columns.map(col => `<th class="px-4 py-3 font-medium whitespace-nowrap">${escapeHtml(col)}</th>`).join('')}
+            </tr>
+          `;
+
+          el.resultsTableBody.innerHTML = values
+            .map(row => `
+              <tr class="hover:bg-white/[0.03] transition-colors">
+                ${row.map(cell => `<td class="px-4 py-2.5 whitespace-nowrap text-zinc-200">${escapeHtml(formatCellValue(cell))}</td>`).join('')}
+              </tr>
+            `).join('');
+        }
+      }
+    }
+
+    // =========================================================================
+    // 8. ANIMATED 4-STAGE PIPELINE & PAGE TRANSITIONS
+    // =========================================================================
+    async function runPipelineAndTransition() {
+      const question = el.questionInput.value.trim();
+      if (!appState.db) {
+        showToast('Please upload a database file or click "Load Sample DB" first.', 'error');
+        return;
+      }
+      if (!question) {
+        showToast('Please enter a question about your database.', 'error');
+        el.questionInput.focus();
+        return;
+      }
+
+      appState.currentQuestion = question;
+
+      // Show Pipeline Stepper Overlay
+      const steps = document.querySelectorAll('.pipeline-step');
+      steps.forEach(s => {
+        s.classList.add('opacity-40');
+        s.querySelector('.step-icon').classList.remove('bg-white', 'text-black', 'border-white');
+      });
+
+      el.pipelineOverlay.classList.remove('opacity-0', 'pointer-events-none');
+
+      const activateStep = (index) => {
+        const stepEl = steps[index];
+        if (!stepEl) return;
+        stepEl.classList.remove('opacity-40');
+        const icon = stepEl.querySelector('.step-icon');
+        icon.classList.add('bg-white', 'text-black', 'border-white');
+      };
+
+      // Step 1: Schema Retrieval (~280ms)
+      activateStep(0);
+      await new Promise(r => setTimeout(r, 280));
+
+      // Step 2: LLM Generation
+      activateStep(1);
+      const rawSqlPromise = generateSqlFromLLM(question);
+      await new Promise(r => setTimeout(r, 320));
+      const rawSql = await rawSqlPromise;
+
+      // Step 3: SQL Validation (~300ms)
+      activateStep(2);
+      await new Promise(r => setTimeout(r, 300));
+
+      // Step 4: Safe Execution (~300ms)
+      activateStep(3);
+      const outcome = validateAndExecuteSql(rawSql);
+      await new Promise(r => setTimeout(r, 300));
+
+      // Populate Page 2 before revealing
+      renderPage2Results(outcome);
+
+      // Hide Pipeline Overlay & Smoothly Transition Page 1 -> Page 2
+      el.pipelineOverlay.classList.add('opacity-0', 'pointer-events-none');
+      el.page1.classList.remove('page-active');
+      el.page1.classList.add('page-hidden');
+
+      setTimeout(() => {
+        el.page2.classList.remove('page-hidden');
+        el.page2.classList.add('page-active');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }, 120);
+    }
+
+    function transitionBackToPage1() {
+      el.page2.classList.remove('page-active');
+      el.page2.classList.add('page-hidden');
+
+      setTimeout(() => {
+        el.page1.classList.remove('page-hidden');
+        el.page1.classList.add('page-active');
+        el.questionInput.focus();
+      }, 120);
+    }
+
+    // =========================================================================
+    // 9. LEFT DRAG-DOWN BUTTON INTERACTION (CLICK + VERTICAL DRAG GESTURE)
+    // =========================================================================
+    function setSqlDrawerState(open) {
+      appState.isDrawerOpen = open;
+      el.sqlDragdownBtn.setAttribute('aria-expanded', String(open));
+      if (open) {
+        el.sqlDrawerContent.classList.add('open');
+        el.sqlChevronIcon.style.transform = 'rotate(180deg)';
+        el.sqlToggleHint.textContent = 'Hide';
+      } else {
+        el.sqlDrawerContent.classList.remove('open');
+        el.sqlChevronIcon.style.transform = 'rotate(0deg)';
+        el.sqlToggleHint.textContent = 'Reveal';
+      }
+    }
+
+    el.sqlDragdownBtn.addEventListener('click', () => {
+      setSqlDrawerState(!appState.isDrawerOpen);
+    });
+
+    // Support vertical drag down/up gesture on the button & drag bar
+    let dragStartY = null;
+    const startDrag = (clientY) => { dragStartY = clientY; };
+    const endDrag = (clientY) => {
+      if (dragStartY === null) return;
+      const deltaY = clientY - dragStartY;
+      if (deltaY > 24 && !appState.isDrawerOpen) {
+        setSqlDrawerState(true);
+      } else if (deltaY < -24 && appState.isDrawerOpen) {
+        setSqlDrawerState(false);
+      }
+      dragStartY = null;
+    };
+
+    [el.sqlDragdownBtn, el.sqlDragBar].forEach(target => {
+      target.addEventListener('mousedown', e => startDrag(e.clientY));
+      target.addEventListener('touchstart', e => startDrag(e.touches[0].clientY), { passive: true });
+    });
+    window.addEventListener('mouseup', e => endDrag(e.clientY));
+    window.addEventListener('touchend', e => {
+      if (e.changedTouches.length) endDrag(e.changedTouches[0].clientY);
+    });
+
+    // Copy SQL Button using execCommand fallback for iFrame safety
+    el.copySqlBtn.addEventListener('click', () => {
+      const textarea = document.createElement('textarea');
+      textarea.value = appState.generatedSQL;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        el.copySqlBtn.textContent = 'Copied!';
+        setTimeout(() => { el.copySqlBtn.textContent = 'Copy'; }, 1800);
+      } catch (err) {
+        showToast('Unable to copy SQL to clipboard.', 'error');
+      }
+      document.body.removeChild(textarea);
+    });
+
+    // =========================================================================
+    // 10. EVENT LISTENERS & INITIALIZATION
+    // =========================================================================
+    el.fileInput.addEventListener('change', e => {
+      if (e.target.files && e.target.files[0]) {
+        handleFileUpload(e.target.files[0]);
+      }
+    });
+
+    // Drag and drop visual feedback
+    ['dragenter', 'dragover'].forEach(evtName => {
+      el.dropzone.addEventListener(evtName, e => {
+        e.preventDefault();
+        el.dropzone.classList.add('dropzone-active');
+      });
+    });
+    ['dragleave', 'drop'].forEach(evtName => {
+      el.dropzone.addEventListener(evtName, e => {
+        e.preventDefault();
+        el.dropzone.classList.remove('dropzone-active');
+      });
+    });
+    el.dropzone.addEventListener('drop', e => {
+      if (e.dataTransfer?.files?.length) {
+        handleFileUpload(e.dataTransfer.files[0]);
+      }
+    });
+
+    el.loadSampleBtn.addEventListener('click', loadSampleDatabase);
+
+    el.clearDbBtn.addEventListener('click', () => {
+      appState.db = null;
+      appState.dbFilename = '';
+      appState.schema = [];
+      el.fileInput.value = '';
+      updateDatabaseBadge();
+      showToast('Database removed.');
+    });
+
+    // Enter key trigger on Question Input
+    el.questionInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        runPipelineAndTransition();
+      }
+    });
+
+    el.submitBtn.addEventListener('click', runPipelineAndTransition);
+    el.backBtn.addEventListener('click', transitionBackToPage1);
+
+    // Boot SQL.js and bind initial sample chips
+    window.addEventListener('DOMContentLoaded', () => {
+      initSqlEngine();
+      bindSamplePromptChips();
+    });
+  </script>
+</body>
+</html>

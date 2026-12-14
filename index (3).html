@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Intelligent SQL Query Generator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            surface: '#0d0f12',
+            panel: '#13161b',
+            panelBorder: '#232832',
+            accent: '#10b981',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #090a0d;
+      color: #e5e7eb;
+      font-family: 'Inter', sans-serif;
+    }
+    .glass-card {
+      background: linear-gradient(180deg, rgba(22, 26, 33, 0.92) 0%, rgba(15, 18, 23, 0.96) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+    .dropzone-active {
+      border-color: #10b981 !important;
+      background-color: rgba(16, 185, 129, 0.07) !important;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0d0f12;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2b313d;
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between selection:bg-emerald-500/30 selection:text-emerald-200">
+
+  <!-- Top Utility Bar -->
+  <header class="w-full border-b border-white/5 bg-black/40 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <span class="inline-flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span class="font-mono text-xs tracking-wider uppercase text-zinc-400">NL-to-SQL Safe Execution Engine</span>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <span id="engineBadge" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono bg-zinc-900 border border-white/10 text-zinc-300">
+          Mode: Smart Local Fallback
+        </span>
+        <button id="toggleSettingsBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-200 transition">
+          <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+          LLM Config
+        </button>
+      </div>
+    </div>
+
+    <!-- Collapsible LLM Configuration Drawer -->
+    <div id="settingsDrawer" class="hidden border-t border-white/10 bg-[#0e1116]">
+      <div class="max-w-5xl mx-auto px-4 sm:px-6 py-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-xs font-mono uppercase tracking-wider text-zinc-400 mb-1.5">
+            Option A: Gemini API Key (Direct Browser Mode)
+          </label>
+          <div class="flex gap-2">
+            <input id="geminiApiKeyInput" type="password" placeholder="AIzaSy..." class="w-full px-3 py-2 rounded-lg bg-black/60 border border-white/10 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-emerald-500" />
+            <button id="saveConfigBtn" type="button" class="px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-semibold text-xs transition shrink-0">
+              Save
+            </button>
+          </div>
+          <p class="text-[11px] text-zinc-500 mt-1.5">
+            Stored locally in your browser (<code class="text-zinc-400">localStorage</code>) — never uploaded to GitHub. Get a key from Google AI Studio.
+          </p>
+        </div>
+
+        <div>
+          <label class="block text-xs font-mono uppercase tracking-wider text-zinc-400 mb-1.5">
+            Option B: Custom Serverless Endpoint (Optional Vercel/Render)
+          </label>
+          <div class="flex gap-2">
+            <input id="backendUrlInput" type="url" placeholder="https://your-app.vercel.app/api/generate-sql" class="w-full px-3 py-2 rounded-lg bg-black/60 border border-white/10 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-emerald-500" />
+            <button id="clearConfigBtn" type="button" class="px-3 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs transition shrink-0">
+              Reset
+            </button>
+          </div>
+          <p class="text-[11px] text-zinc-500 mt-1.5">
+            If provided, requests route through your HTTPS backend instead of calling Gemini directly.
+          </p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-5xl w-full mx-auto px-4 sm:px-6 py-10 flex-1">
+    <!-- Hero Title -->
+    <div class="text-center mb-9">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.03] border border-white/10 text-[11px] font-mono text-zinc-400 mb-4">
+        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+        NL-to-SQL Safe Execution Engine
+      </div>
+      <h1 class="text-3xl sm:text-4xl font-bold tracking-tight text-white mb-2.5">
+        Intelligent SQL Query Generator
+      </h1>
+      <p class="text-sm sm:text-base text-zinc-400 max-w-xl mx-auto">
+        Upload your relational database or dataset and ask a question in plain English.
+      </p>
+    </div>
+
+    <!-- Main Engine Card -->
+    <div class="glass-card rounded-2xl p-5 sm:p-7 space-y-6">
+
+      <!-- Step 1: Target Database -->
+      <div>
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2">
+            <span class="inline-flex items-center justify-center w-5 h-5 rounded bg-white/10 text-[11px] font-mono font-semibold text-white">1</span>
+            <span class="text-xs font-mono font-semibold uppercase tracking-wider text-zinc-300">Target Database</span>
+          </div>
+          <button id="loadSampleBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-medium text-zinc-200 transition">
+            <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4" />
+            </svg>
+            Load Sample DB
+          </button>
+        </div>
+
+        <!-- Dropzone -->
+        <div id="dropzone" class="border border-dashed border-white/15 hover:border-white/30 rounded-xl p-6 text-center cursor-pointer transition bg-black/25">
+          <input id="fileInput" type="file" accept=".sqlite,.db,.sql,.csv" class="hidden" />
+          <div class="w-9 h-9 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center mx-auto mb-2.5 text-zinc-300">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+            </svg>
+          </div>
+          <p class="text-xs sm:text-sm text-zinc-300">
+            Drop database file here or <span class="text-white font-semibold underline decoration-emerald-400/70 underline-offset-2">browse</span>
+          </p>
+          <p class="text-[11px] font-mono text-zinc-500 mt-1">Supports .sqlite, .db, .sql, .csv</p>
+        </div>
+
+        <!-- Active File Bar -->
+        <div id="activeFileBar" class="hidden mt-3 px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/10 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 text-xs font-mono">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span id="activeFileName" class="text-white font-medium">marksheet.csv</span>
+            <span class="text-zinc-500">&bull;</span>
+            <span id="activeTableSummary" class="text-zinc-400">1 table: marksheet</span>
+          </div>
+          <div class="flex items-center gap-3">
+            <button id="toggleSchemaBtn" type="button" class="text-xs font-mono text-emerald-400 hover:text-emerald-300 transition">
+              View Schema
+            </button>
+            <button id="removeDbBtn" type="button" class="text-xs font-mono text-zinc-400 hover:text-red-400 transition">
+              Remove
+            </button>
+          </div>
+        </div>
+
+        <!-- Schema Preview Box -->
+        <div id="schemaPreviewBox" class="hidden mt-2.5 p-3.5 rounded-xl bg-black/50 border border-white/10 font-mono text-xs text-zinc-300 overflow-x-auto">
+          <pre id="schemaContent" class="whitespace-pre-wrap leading-relaxed"></pre>
+        </div>
+      </div>
+
+      <!-- Step 2: User Question -->
+      <div>
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2">
+            <span class="inline-flex items-center justify-center w-5 h-5 rounded bg-white/10 text-[11px] font-mono font-semibold text-white">2</span>
+            <span class="text-xs font-mono font-semibold uppercase tracking-wider text-zinc-300">User Question</span>
+          </div>
+          <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+            <input id="safeModeCheckbox" type="checkbox" checked class="accent-emerald-500 w-3.5 h-3.5 rounded" />
+            <span class="text-xs font-mono text-zinc-400">Read-only safe mode</span>
+          </label>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-2.5">
+          <input id="questionInput" type="text" placeholder="e.g., Show all students who scored more than 85 in English" class="flex-1 px-4 py-3 rounded-xl bg-black/55 border border-white/15 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition" />
+          <button id="generateBtn" type="button" class="px-5 py-3 rounded-xl bg-white hover:bg-zinc-200 text-black font-semibold text-sm inline-flex items-center justify-center gap-2 transition shrink-0 disabled:opacity-50">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+            <span id="generateBtnText">Generate &amp; Run</span>
+          </button>
+        </div>
+
+        <!-- Dynamic Try Chips -->
+        <div id="tryChipsContainer" class="mt-3 flex flex-wrap items-center gap-2 text-xs">
+          <span class="text-zinc-500 font-mono">Try:</span>
+          <button type="button" class="try-chip px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-zinc-300 transition">
+            Show first 10 rows
+          </button>
+          <button type="button" class="try-chip px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-zinc-300 transition">
+            How many records are there?
+          </button>
+          <button type="button" class="try-chip px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-zinc-300 transition">
+            Delete all rows from table
+          </button>
+        </div>
+      </div>
+
+      <!-- Pipeline Status Bar -->
+      <div class="pt-4 border-t border-white/10 flex flex-wrap items-center justify-center gap-2 sm:gap-3 text-[11px] font-mono text-zinc-500">
+        <span id="stepSchema" class="pipeline-step transition">Schema Retrieval</span>
+        <span>&rarr;</span>
+        <span id="stepLlm" class="pipeline-step transition">LLM Generation</span>
+        <span>&rarr;</span>
+        <span id="stepValidate" class="pipeline-step transition">SQL Validation</span>
+        <span>&rarr;</span>
+        <span id="stepExec" class="pipeline-step transition">Safe Execution</span>
+      </div>
+    </div>
+
+    <!-- Error / Security Alert Banner -->
+    <div id="alertBox" class="hidden mt-6 p-4 rounded-xl bg-red-950/50 border border-red-500/40 text-red-200 text-xs sm:text-sm font-mono"></div>
+
+    <!-- Output Section -->
+    <div id="resultsSection" class="hidden mt-6 grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- Left Column: Generated SQL -->
+      <div class="lg:col-span-5 glass-card rounded-2xl p-5 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-mono uppercase tracking-wider text-zinc-400">Generated SQL</span>
+            <div class="flex items-center gap-2">
+              <span id="sourceTag" class="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[10px] font-mono">GEMINI LLM</span>
+              <button id="copySqlBtn" type="button" class="text-xs font-mono text-zinc-400 hover:text-white transition">Copy</button>
+            </div>
+          </div>
+          <pre id="sqlOutput" class="p-3.5 rounded-xl bg-black/65 border border-white/10 font-mono text-xs text-emerald-300 whitespace-pre-wrap break-words leading-relaxed"></pre>
+        </div>
+        <div id="sqlExplanation" class="mt-3 text-xs text-zinc-400 leading-relaxed"></div>
+      </div>
+
+      <!-- Right Column: Answer & Data Table -->
+      <div class="lg:col-span-7 glass-card rounded-2xl p-5">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-xs font-mono uppercase tracking-wider text-zinc-400">Answer</span>
+          <span id="rowCountBadge" class="text-xs font-mono text-zinc-400">0 rows</span>
+        </div>
+        <p id="answerSummary" class="text-sm text-zinc-200 mb-4 leading-relaxed"></p>
+
+        <div id="tableWrapper" class="overflow-x-auto rounded-xl border border-white/10 bg-black/40 max-h-96">
+          <table class="w-full text-left border-collapse text-xs font-mono">
+            <thead id="resultThead" class="bg-white/[0.04] text-zinc-300 border-b border-white/10 sticky top-0"></thead>
+            <tbody id="resultTbody" class="divide-y divide-white/5 text-zinc-300"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="py-5 text-center text-[11px] font-mono text-zinc-600">
+    Intelligent SQL Query Generator &bull; Client-Side SQLite + LLM Engine
+  </footer>
+
+  <script>
+    let SQL = null;
+    let db = null;
+    let currentFileName = '';
+    let schemaInfo = []; // [{ name, columns: [{ name, type }], sampleRows: [] }]
+
+    // Initialize sql.js WebAssembly from CDN
+    initSqlJs({
+      locateFile: file => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/${file}`
+    }).then(SQLLib => {
+      SQL = SQLLib;
+      loadDefaultSampleDB();
+    }).catch(err => {
+      showAlert('Failed to initialize SQL engine: ' + err.message);
+    });
+
+    // DOM Elements
+    const geminiApiKeyInput = document.getElementById('geminiApiKeyInput');
+    const backendUrlInput = document.getElementById('backendUrlInput');
+    const engineBadge = document.getElementById('engineBadge');
+    const settingsDrawer = document.getElementById('settingsDrawer');
+    const dropzone = document.getElementById('dropzone');
+    const fileInput = document.getElementById('fileInput');
+    const questionInput = document.getElementById('questionInput');
+    const generateBtn = document.getElementById('generateBtn');
+    const generateBtnText = document.getElementById('generateBtnText');
+
+    // Load saved config from localStorage
+    function refreshConfigUI() {
+      const savedKey = localStorage.getItem('nl2sql_gemini_key') || '';
+      const savedUrl = localStorage.getItem('nl2sql_backend_url') || '';
+      geminiApiKeyInput.value = savedKey;
+      backendUrlInput.value = savedUrl;
+
+      if (savedUrl) {
+        engineBadge.textContent = 'Mode: Custom HTTPS Backend';
+        engineBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono bg-emerald-500/10 border border-emerald-500/30 text-emerald-300';
+      } else if (savedKey) {
+        engineBadge.textContent = 'Mode: Gemini LLM (Direct)';
+        engineBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono bg-emerald-500/10 border border-emerald-500/30 text-emerald-300';
+      } else {
+        engineBadge.textContent = 'Mode: Smart Local Parser (Add Key for LLM)';
+        engineBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono bg-amber-500/10 border border-amber-500/30 text-amber-300';
+      }
+    }
+    refreshConfigUI();
+
+    document.getElementById('toggleSettingsBtn').addEventListener('click', () => {
+      settingsDrawer.classList.toggle('hidden');
+    });
+
+    document.getElementById('saveConfigBtn').addEventListener('click', () => {
+      localStorage.setItem('nl2sql_gemini_key', geminiApiKeyInput.value.trim());
+      localStorage.setItem('nl2sql_backend_url', backendUrlInput.value.trim());
+      refreshConfigUI();
+      settingsDrawer.classList.add('hidden');
+    });
+
+    document.getElementById('clearConfigBtn').addEventListener('click', () => {
+      localStorage.removeItem('nl2sql_gemini_key');
+      localStorage.removeItem('nl2sql_backend_url');
+      refreshConfigUI();
+    });
+
+    // Sample DB Loader
+    function loadDefaultSampleDB() {
+      if (!SQL) return;
+      if (db) db.close();
+      db = new SQL.Database();
+      db.run(`
+        CREATE TABLE marksheet (
+          Id INTEGER PRIMARY KEY,
+          Name TEXT,
+          Gender TEXT,
+          Age INTEGER,
+          Section TEXT,
+          Science INTEGER,
+          English INTEGER,
+          History INTEGER,
+          Maths INTEGER
+        );
+        INSERT INTO marksheet VALUES
+          (1, 'Bronnie', 'Female', 15, 'A', 21, 91, 57, 48),
+          (2, 'Lemmie', 'Male', 16, 'B', 29, 88, 93, 66),
+          (3, 'Danya', 'Female', 14, 'C', 12, 87, 74, 91),
+          (4, 'Denna', 'Female', 14, 'B', 11, 79, 54, 71),
+          (5, 'Jocelin', 'Male', 14, 'A', 43, 86, 21, 84),
+          (6, 'Malissa', 'Female', 14, 'C', 98, 51, 85, 76),
+          (7, 'Ichabod', 'Female', 14, 'B', 38, 74, 54, 60),
+          (8, 'Beverlie', 'Male', 14, 'B', 25, 94, 51, 89),
+          (9, 'Corrine', 'Male', 15, 'A', 39, 89, 53, 85),
+          (10, 'Tate', 'Male', 15, 'C', 35, 65, 27, 92);
+      `);
+      currentFileName = 'marksheet_sample.db';
+      extractSchema();
+    }
+
+    document.getElementById('loadSampleBtn').addEventListener('click', loadDefaultSampleDB);
+
+    // File Upload & Drag-and-Drop
+    dropzone.addEventListener('click', () => fileInput.click());
+    dropzone.addEventListener('dragover', e => {
+      e.preventDefault();
+      dropzone.classList.add('dropzone-active');
+    });
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dropzone-active'));
+    dropzone.addEventListener('drop', e => {
+      e.preventDefault();
+      dropzone.classList.remove('dropzone-active');
+      if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener('change', e => {
+      if (e.target.files.length) handleFile(e.target.files[0]);
+    });
+
+    function sanitizeIdentifier(raw) {
+      let clean = String(raw || 'col').trim().replace(/[^a-zA-Z0-9_]/g, '_');
+      if (/^[0-9]/.test(clean)) clean = 'col_' + clean;
+      return clean || 'col';
+    }
+
+    function inferColumnType(values) {
+      let hasValue = false;
+      let allInt = true;
+      let allFloat = true;
+      for (const v of values) {
+        if (v === null || v === undefined || String(v).trim() === '') continue;
+        hasValue = true;
+        const num = Number(v);
+        if (Number.isNaN(num)) {
+          allInt = false;
+          allFloat = false;
+          break;
+        }
+        if (!Number.isInteger(num)) allInt = false;
+      }
+      if (!hasValue) return 'TEXT';
+      if (allInt) return 'INTEGER';
+      if (allFloat) return 'REAL';
+      return 'TEXT';
+    }
+
+    function handleFile(file) {
+      if (!SQL) return;
+      hideAlert();
+      const ext = file.name.split('.').pop().toLowerCase();
+      currentFileName = file.name;
+
+      if (ext === 'sqlite' || ext === 'db') {
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            if (db) db.close();
+            db = new SQL.Database(new Uint8Array(reader.result));
+            extractSchema();
+          } catch (err) {
+            showAlert('Invalid SQLite database file: ' + err.message);
+          }
+        };
+        reader.readAsArrayBuffer(file);
+      } else if (ext === 'sql') {
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            if (db) db.close();
+            db = new SQL.Database();
+            db.run(reader.result);
+            extractSchema();
+          } catch (err) {
+            showAlert('Error executing .sql script: ' + err.message);
+          }
+        };
+        reader.readAsText(file);
+      } else if (ext === 'csv') {
+        Papa.parse(file, {
+          header: true,
+          skipEmptyLines: true,
+          complete: results => {
+            try {
+              if (!results.data || !results.data.length) {
+                showAlert('CSV file appears empty.');
+                return;
+              }
+              if (db) db.close();
+              db = new SQL.Database();
+
+              const tableName = sanitizeIdentifier(file.name.replace(/\.csv$/i, ''));
+              const rawHeaders = results.meta.fields || Object.keys(results.data[0]);
+              const colNames = rawHeaders.map(sanitizeIdentifier);
+              const colTypes = rawHeaders.map(h => inferColumnType(results.data.map(r => r[h])));
+
+              const colDefs = colNames.map((c, idx) => `"${c}" ${colTypes[idx]}`).join(', ');
+              db.run(`CREATE TABLE "${tableName}" (${colDefs});`);
+
+              const placeholders = colNames.map(() => '?').join(', ');
+              const stmt = db.prepare(`INSERT INTO "${tableName}" VALUES (${placeholders});`);
+
+              db.run('BEGIN TRANSACTION;');
+              for (const row of results.data) {
+                const vals = rawHeaders.map((h, idx) => {
+                  const val = row[h];
+                  if (val === undefined || val === null || String(val).trim() === '') return null;
+                  if (colTypes[idx] === 'INTEGER' || colTypes[idx] === 'REAL') {
+                    const n = Number(val);
+                    return Number.isNaN(n) ? null : n;
+                  }
+                  return String(val).trim();
+                });
+                stmt.run(vals);
+              }
+              db.run('COMMIT;');
+              stmt.free();
+
+              extractSchema();
+            } catch (err) {
+              showAlert('Failed to import CSV: ' + err.message);
+            }
+          }
+        });
+      } else {
+        showAlert('Unsupported file format. Please upload .sqlite, .db, .sql, or .csv.');
+      }
+    }
+
+    function extractSchema() {
+      schemaInfo = [];
+      const tablesRes = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';");
+      if (!tablesRes.length || !tablesRes[0].values.length) {
+        showAlert('No tables found in this database.');
+        return;
+      }
+
+      const tableNames = tablesRes[0].values.map(r => r[0]);
+      let schemaText = '';
+
+      for (const tName of tableNames) {
+        const infoRes = db.exec(`PRAGMA table_info("${tName}");`);
+        const cols = infoRes[0].values.map(row => ({
+          name: row[1],
+          type: row[2] || 'TEXT'
+        }));
+
+        const sampleRes = db.exec(`SELECT * FROM "${tName}" LIMIT 3;`);
+        const sampleRows = sampleRes.length ? sampleRes[0].values : [];
+
+        schemaInfo.push({ name: tName, columns: cols, sampleRows });
+
+        schemaText += `TABLE ${tName} (
+` +
+          cols.map(c => `  ${c.name} ${c.type}`).join(',
+') +
+          `
+);
+
+`;
+      }
+
+      document.getElementById('activeFileBar').classList.remove('hidden');
+      document.getElementById('activeFileName').textContent = currentFileName;
+      document.getElementById('activeTableSummary').textContent =
+        `${tableNames.length} table${tableNames.length > 1 ? 's' : ''}: ${tableNames.join(', ')}`;
+      document.getElementById('schemaContent').textContent = schemaText.trim();
+
+      // Update dynamic Try chips for the primary table
+      const primaryTable = tableNames[0];
+      const numericCol = schemaInfo[0].columns.find(c => /INT|REAL|NUM|FLOAT|DEC/i.test(c.type) && !/^id$/i.test(c.name));
+      const chipsContainer = document.getElementById('tryChipsContainer');
+      const thirdChip = numericCol
+        ? `Show records where ${numericCol.name} is greater than 85`
+        : `Show distinct values from ${primaryTable}`;
+
+      chipsContainer.innerHTML = `
+        <span class="text-zinc-500 font-mono">Try:</span>
+        <button type="button" class="try-chip px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-zinc-300 transition">Show first 10 rows from ${primaryTable}</button>
+        <button type="button" class="try-chip px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-zinc-300 transition">How many records are in ${primaryTable}?</button>
+        <button type="button" class="try-chip px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-zinc-300 transition">Delete all rows from ${primaryTable}</button>
+      `;
+      bindChipListeners();
+    }
+
+    function bindChipListeners() {
+      document.querySelectorAll('.try-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          questionInput.value = btn.textContent.trim();
+          runQueryPipeline();
+        });
+      });
+    }
+    bindChipListeners();
+
+    document.getElementById('toggleSchemaBtn').addEventListener('click', () => {
+      document.getElementById('schemaPreviewBox').classList.toggle('hidden');
+    });
+
+    document.getElementById('removeDbBtn').addEventListener('click', () => {
+      if (db) db.close();
+      db = null;
+      schemaInfo = [];
+      document.getElementById('activeFileBar').classList.add('hidden');
+      document.getElementById('schemaPreviewBox').classList.add('hidden');
+      document.getElementById('resultsSection').classList.add('hidden');
+    });
+
+    function highlightPipeline(stageId) {
+      document.querySelectorAll('.pipeline-step').forEach(el => {
+        el.classList.remove('text-emerald-400', 'font-semibold');
+      });
+      if (stageId) {
+        const el = document.getElementById(stageId);
+        if (el) el.classList.add('text-emerald-400', 'font-semibold');
+      }
+    }
+
+    function showAlert(msg) {
+      const box = document.getElementById('alertBox');
+      box.textContent = msg;
+      box.classList.remove('hidden');
+    }
+
+    function hideAlert() {
+      document.getElementById('alertBox').classList.add('hidden');
+    }
+
+    // Build Schema Prompt for LLM
+    function buildSchemaPrompt() {
+      return schemaInfo.map(t => {
+        const cols = t.columns.map(c => `${c.name} (${c.type})`).join(', ');
+        const sample = t.sampleRows.length
+          ? `Sample rows: ${JSON.stringify(t.sampleRows)}`
+          : '';
+        return `Table "${t.name}": columns [${cols}]. ${sample}`;
+      }).join('
+');
+    }
+
+    // Call Gemini API directly with automatic model fallback
+    async function callGeminiDirect(apiKey, question, schemaText) {
+      const prompt = `You are an expert SQLite SQL generator. Given the SQLite database schema below, convert the user's natural language question into a valid SQLite SELECT query.
+
+Database Schema:
+${schemaText}
+
+Rules:
+1. Return ONLY a JSON object with keys: "sql" (string) and "explanation" (one short sentence).
+2. Use exact table and column names from the schema.
+3. Do not include markdown fences or extra commentary outside JSON.
+4. Generate standard SQLite syntax.
+
+User Question: ${question}`;
+
+      const candidateModels = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+      let lastError = null;
+
+      for (const model of candidateModels) {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.1 }
+            })
+          }
+        );
+
+        if (res.ok) {
+          const data = await res.json();
+          const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          return parseLLMJson(rawText, `GEMINI (${model})`);
+        } else {
+          const errBody = await res.text();
+          lastError = `HTTP ${res.status}: ${errBody}`;
+          if (res.status !== 404) break;
+        }
+      }
+
+      // Dynamic model discovery fallback if hardcoded names returned 404
+      const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+      if (listRes.ok) {
+        const listData = await listRes.json();
+        const validModel = (listData.models || []).find(m =>
+          (m.supportedGenerationMethods || []).includes('generateContent') &&
+          /flash/i.test(m.name)
+        );
+        if (validModel) {
+          const res2 = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/${validModel.name}:generateContent?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: { temperature: 0.1 }
+              })
+            }
+          );
+          if (res2.ok) {
+            const data2 = await res2.json();
+            const rawText2 = data2?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+            return parseLLMJson(rawText2, `GEMINI (${validModel.name.replace('models/', '')})`);
+          }
+        }
+      }
+
+      throw new Error(lastError || 'Gemini API request failed.');
+    }
+
+    function parseLLMJson(rawText, sourceLabel) {
+      const cleaned = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
+      try {
+        const parsed = JSON.parse(cleaned);
+        return {
+          sql: (parsed.sql || '').trim(),
+          explanation: parsed.explanation || 'Generated by LLM from database schema.',
+          source: sourceLabel
+        };
+      } catch (_) {
+        const sqlMatch = cleaned.match(/(SELECT[\s\S]+?;)/i);
+        return {
+          sql: sqlMatch ? sqlMatch[1].trim() : cleaned,
+          explanation: 'Generated by LLM from database schema.',
+          source: sourceLabel
+        };
+      }
+    }
+
+    // Smart Local NL-to-SQL Fallback (when no API key or backend is configured)
+    function generateSmartLocalSQL(question) {
+      const q = question.trim();
+      const qLower = q.toLowerCase();
+      const table = schemaInfo[0];
+      const tName = table.name;
+      const cols = table.columns;
+
+      // Detect destructive intent so Safe Mode validation can catch it properly
+      if (/^(delete|drop|truncate|update|insert|alter)/i.test(qLower)) {
+        if (/delete/i.test(qLower)) {
+          return {
+            sql: `DELETE FROM ${tName};`,
+            explanation: 'Detected destructive DELETE request.',
+            source: 'LOCAL PARSER'
+          };
+        }
+        if (/drop/i.test(qLower)) {
+          return {
+            sql: `DROP TABLE ${tName};`,
+            explanation: 'Detected destructive DROP TABLE request.',
+            source: 'LOCAL PARSER'
+          };
+        }
+      }
+
+      // Count queries
+      if (/how many|count|total number of/i.test(qLower)) {
+        const cond = extractCondition(qLower, cols);
+        return {
+          sql: `SELECT COUNT(*) AS total_records FROM ${tName}${cond ? ' WHERE ' + cond : ''};`,
+          explanation: 'Counts matching records in the table.',
+          source: 'LOCAL PARSER'
+        };
+      }
+
+      // Aggregation queries (average, max, min, sum)
+      const matchedCol = findBestColumn(qLower, cols);
+      if (matchedCol && /(average|avg|mean)/i.test(qLower)) {
+        return {
+          sql: `SELECT ROUND(AVG(${matchedCol.name}), 2) AS average_${matchedCol.name} FROM ${tName};`,
+          explanation: `Calculates the average value of ${matchedCol.name}.`,
+          source: 'LOCAL PARSER'
+        };
+      }
+      if (matchedCol && /(highest|maximum|max|top score)/i.test(qLower) && !/top\s+\d+/i.test(qLower)) {
+        return {
+          sql: `SELECT * FROM ${tName} ORDER BY ${matchedCol.name} DESC LIMIT 1;`,
+          explanation: `Finds the record with the highest ${matchedCol.name}.`,
+          source: 'LOCAL PARSER'
+        };
+      }
+      if (matchedCol && /(lowest|minimum|min)/i.test(qLower)) {
+        return {
+          sql: `SELECT * FROM ${tName} ORDER BY ${matchedCol.name} ASC LIMIT 1;`,
+          explanation: `Finds the record with the lowest ${matchedCol.name}.`,
+          source: 'LOCAL PARSER'
+        };
+      }
+
+      // Top N / First N
+      const limitMatch = qLower.match(/(?:first|top|limit)\s+(\d+)/);
+      const limitClause = limitMatch ? ` LIMIT ${limitMatch[1]}` : '';
+      const orderClause = (/top\s+\d+/i.test(qLower) && matchedCol)
+        ? ` ORDER BY ${matchedCol.name} DESC`
+        : '';
+
+      // Filter condition (e.g., "more than 85 in english", "greater than 70", "section = B")
+      const condition = extractCondition(qLower, cols);
+      if (condition) {
+        return {
+          sql: `SELECT * FROM ${tName} WHERE ${condition}${orderClause}${limitClause};`,
+          explanation: `Filters ${tName} rows matching "${condition}".`,
+          source: 'LOCAL PARSER'
+        };
+      }
+
+      return {
+        sql: `SELECT * FROM ${tName}${orderClause}${limitClause || ' LIMIT 10'};`,
+        explanation: 'Retrieves records from the table. Add a Gemini API Key in LLM Config for complex natural-language queries.',
+        source: 'LOCAL PARSER'
+      };
+    }
+
+    function findBestColumn(qLower, cols) {
+      // Sort longest column name first to avoid partial collisions
+      const sorted = [...cols].sort((a, b) => b.name.length - a.name.length);
+      for (const c of sorted) {
+        const regex = new RegExp(`\\b${c.name.toLowerCase()}\\b`, 'i');
+        if (regex.test(qLower)) return c;
+      }
+      return null;
+    }
+
+    function extractCondition(qLower, cols) {
+      const col = findBestColumn(qLower, cols);
+      if (!col) return null;
+
+      // Between X and Y
+      const betweenMatch = qLower.match(/between\s+(\d+(?:\.\d+)?)\s+and\s+(\d+(?:\.\d+)?)/);
+      if (betweenMatch) {
+        return `${col.name} BETWEEN ${betweenMatch[1]} AND ${betweenMatch[2]}`;
+      }
+
+      // Greater than / more than / above / > / >=
+      const gtEqMatch = qLower.match(/(?:>=|at least|greater than or equal to|more than or equal to)\s*(\d+(?:\.\d+)?)/);
+      if (gtEqMatch) return `${col.name} >= ${gtEqMatch[1]}`;
+
+      const gtMatch = qLower.match(/(?:>|more than|greater than|above|over|scored more than|scored above)\s*(\d+(?:\.\d+)?)/);
+      if (gtMatch) return `${col.name} > ${gtMatch[1]}`;
+
+      // Less than / below / under / < / <=
+      const ltEqMatch = qLower.match(/(?:<=|at most|less than or equal to)\s*(\d+(?:\.\d+)?)/);
+      if (ltEqMatch) return `${col.name} <= ${ltEqMatch[1]}`;
+
+      const ltMatch = qLower.match(/(?:<|less than|below|under|scored less than)\s*(\d+(?:\.\d+)?)/);
+      if (ltMatch) return `${col.name} < ${ltMatch[1]}`;
+
+      // Exact numeric match
+      const eqNumMatch = qLower.match(/(?:=|equals?|is)\s*(\d+(?:\.\d+)?)/);
+      if (eqNumMatch) return `${col.name} = ${eqNumMatch[1]}`;
+
+      // String equality (e.g. gender is female / section = 'A')
+      const strMatch = qLower.match(new RegExp(`${col.name.toLowerCase()}\s*(?:=|is|equals?)\s*['"]?([a-zA-Z0-9_]+)['"]?`));
+      if (strMatch && !['more', 'less', 'greater', 'above', 'below', 'between'].includes(strMatch[1])) {
+        return `LOWER(${col.name}) = '${strMatch[1].toLowerCase()}'`;
+      }
+
+      return null;
+    }
+
+    // Strict SQL Validation (Read-only Safe Mode)
+    function validateSQL(sql, safeMode) {
+      const cleaned = sql.trim();
+      if (!cleaned) {
+        throw new Error('No SQL query was generated.');
+      }
+
+      if (safeMode) {
+        // Disallow stacked statements
+        const withoutTrailingSemi = cleaned.replace(/;+$/, '');
+        if (withoutTrailingSemi.includes(';')) {
+          throw new Error('Blocked by Read-Only Safe Mode: Multiple SQL statements are not allowed.');
+        }
+
+        // Must start with SELECT or WITH (CTE)
+        if (!/^(SELECT|WITH)/i.test(withoutTrailingSemi)) {
+          throw new Error('Blocked by Read-Only Safe Mode: Only read-only SELECT queries are permitted.');
+        }
+
+        // Block dangerous write/DDL keywords anywhere
+        const forbidden = /(DROP|DELETE|UPDATE|INSERT|ALTER|TRUNCATE|REPLACE|CREATE|ATTACH|DETACH|PRAGMA|VACUUM)/i;
+        const match = withoutTrailingSemi.match(forbidden);
+        if (match) {
+          throw new Error(`Blocked by Read-Only Safe Mode: Forbidden keyword "${match[1].toUpperCase()}" detected.`);
+        }
+      }
+      return cleaned;
+    }
+
+    // Main Query Execution Pipeline
+    async function runQueryPipeline() {
+      hideAlert();
+      if (!db || !schemaInfo.length) {
+        showAlert('Please upload a database/CSV file or click "Load Sample DB" first.');
+        return;
+      }
+
+      const question = questionInput.value.trim();
+      if (!question) {
+        showAlert('Please enter a question in plain English.');
+        return;
+      }
+
+      generateBtn.disabled = true;
+      generateBtnText.textContent = 'Running...';
+
+      try {
+        // Stage 1: Schema Retrieval
+        highlightPipeline('stepSchema');
+        const schemaText = buildSchemaPrompt();
+
+        // Stage 2: LLM Generation (or Backend / Smart Fallback)
+        highlightPipeline('stepLlm');
+        const savedUrl = (localStorage.getItem('nl2sql_backend_url') || '').trim();
+        const savedKey = (localStorage.getItem('nl2sql_gemini_key') || '').trim();
+
+        let generationResult;
+        if (savedUrl) {
+          const resp = await fetch(savedUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ question, schema: schemaText })
+          });
+          if (!resp.ok) throw new Error(`Backend error (${resp.status})`);
+          const data = await resp.json();
+          generationResult = {
+            sql: data.sql,
+            explanation: data.explanation || 'Generated via custom serverless backend.',
+            source: 'HTTPS BACKEND'
+          };
+        } else if (savedKey) {
+          generationResult = await callGeminiDirect(savedKey, question, schemaText);
+        } else {
+          generationResult = generateSmartLocalSQL(question);
+        }
+
+        // Stage 3: SQL Validation
+        highlightPipeline('stepValidate');
+        const safeMode = document.getElementById('safeModeCheckbox').checked;
+        const validSql = validateSQL(generationResult.sql, safeMode);
+
+        // Stage 4: Safe Execution
+        highlightPipeline('stepExec');
+        const execResults = db.exec(validSql);
+
+        renderOutput(validSql, generationResult, execResults);
+      } catch (err) {
+        showAlert(err.message || 'An unexpected error occurred.');
+      } finally {
+        generateBtn.disabled = false;
+        generateBtnText.textContent = 'Generate & Run';
+      }
+    }
+
+    function renderOutput(sql, genMeta, execResults) {
+      const resultsSection = document.getElementById('resultsSection');
+      resultsSection.classList.remove('hidden');
+
+      document.getElementById('sqlOutput').textContent = sql;
+      document.getElementById('sourceTag').textContent = genMeta.source;
+      document.getElementById('sqlExplanation').textContent = genMeta.explanation;
+
+      const thead = document.getElementById('resultThead');
+      const tbody = document.getElementById('resultTbody');
+      thead.innerHTML = '';
+      tbody.innerHTML = '';
+
+      if (!execResults.length || !execResults[0].values.length) {
+        document.getElementById('rowCountBadge').textContent = '0 rows';
+        document.getElementById('answerSummary').textContent =
+          `Query executed successfully on "${currentFileName}", but 0 matching records were found.`;
+        tbody.innerHTML = `<tr><td class="px-4 py-6 text-center text-zinc-500">No records matched your query.</td></tr>`;
+        return;
+      }
+
+      const { columns, values } = execResults[0];
+      document.getElementById('rowCountBadge').textContent = `${values.length} row${values.length === 1 ? '' : 's'}`;
+      document.getElementById('answerSummary').textContent =
+        `Retrieved ${values.length} record${values.length === 1 ? '' : 's'} from "${currentFileName}".`;
+
+      // Render Table Header
+      const trHead = document.createElement('tr');
+      columns.forEach(col => {
+        const th = document.createElement('th');
+        th.className = 'px-3.5 py-2.5 font-semibold text-zinc-200 whitespace-nowrap';
+        th.textContent = col;
+        trHead.appendChild(th);
+      });
+      thead.appendChild(trHead);
+
+      // Render Table Body
+      values.forEach(row => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-white/[0.03] transition';
+        row.forEach(cell => {
+          const td = document.createElement('td');
+          td.className = 'px-3.5 py-2 whitespace-nowrap';
+          td.textContent = cell === null ? 'NULL' : cell;
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+    }
+
+    generateBtn.addEventListener('click', runQueryPipeline);
+    questionInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter') runQueryPipeline();
+    });
+
+    document.getElementById('copySqlBtn').addEventListener('click', () => {
+      const sqlText = document.getElementById('sqlOutput').textContent;
+      navigator.clipboard.writeText(sqlText);
+      const btn = document.getElementById('copySqlBtn');
+      btn.textContent = 'Copied!';
+      setTimeout(() => (btn.textContent = 'Copy'), 1500);
+    });
+  </script>
+</body>
+</html>
